@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>装柜计算器 - 3D 装载预览</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif; }
+        .cargo-swatch { width:14px; height:14px; border-radius:4px; flex-shrink:0; }
+        .container-btn.active { border-color:#2563eb; background:#eff6ff; }
+        .pallet-btn.active { border-color:#2563eb; background:#eff6ff; }
+        .toggle-on { background:#2563eb; }
+        .toggle-off { background:#cbd5e1; }
+        .info-row { @apply flex justify-between text-xs py-1 border-b border-slate-50; }
+    </style>
+</head>
+<body class="bg-slate-50 h-screen flex flex-col overflow-hidden text-slate-800">
+
+<!-- 顶栏 -->
+<header class="h-14 bg-white border-b border-slate-200 flex items-center px-5 shrink-0 z-10">
+    <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">CM</div>
+        <div><h1 class="text-base font-semibold">装柜计算器</h1><p class="text-xs text-slate-400">3D 装载方案预览</p></div>
+    </div>
+    <span id="headerStatus" class="ml-auto text-xs text-slate-400">配置柜型与货物</span>
+</header>
+
+<main class="flex flex-1 overflow-hidden">
+    <!-- 左侧面板 -->
+    <aside class="w-full md:w-[440px] lg:w-[480px] bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-hidden">
+        <div class="flex-1 overflow-y-auto p-4 space-y-4" style="scrollbar-width:thin;">
+
+            <!-- 柜型 -->
+            <section>
+                <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">选择集装箱</h2>
+                <div class="grid grid-cols-3 gap-2" id="containerGrid"></div>
+            </section>
+
+            <!-- 托盘 -->
+            <section id="palletSection">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">托盘设置</h2>
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <span class="text-xs text-slate-500">启用</span>
+                        <button type="button" id="togglePallet" class="relative w-10 h-5 rounded-full toggle-on transition-colors" aria-pressed="true">
+                            <span class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition translate-x-5" id="togglePalletKnob"></span>
+                        </button>
+                    </label>
+                </div>
+                <div id="palletOptions">
+                    <div class="grid grid-cols-2 gap-2 mb-3" id="palletGrid"></div>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <div><label class="text-slate-500 mb-1 block">托盘间距 (mm)</label>
+                            <input type="number" id="palletGap" value="50" min="0" class="w-full px-2 py-1.5 text-center border border-slate-200 rounded-lg"></div>
+                        <div><label class="text-slate-500 mb-1 block">限高/托 (mm)</label>
+                            <input type="number" id="maxPalletHeight" value="1500" min="1" class="w-full px-2 py-1.5 text-center border border-slate-200 rounded-lg"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 货物 -->
+            <section>
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">货物清单</h2>
+                    <select id="unitSelect" class="text-xs border border-slate-200 rounded-md px-2 py-1 bg-slate-50">
+                        <option value="mm">mm</option><option value="cm">cm</option>
+                    </select>
+                </div>
+                <div id="cargoList" class="space-y-2"></div>
+                <button type="button" id="btnAddCargo" class="mt-2 w-full py-2 text-xs font-medium text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50">+ 添加货型</button>
+                <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-200 text-xs">
+                    <div><label class="text-slate-500 mb-1 block">箱间间隙 (mm)</label>
+                        <input type="number" id="boxGap" value="4" min="0" class="w-full px-2 py-1.5 text-center border border-slate-200 rounded-lg"></div>
+                    <div class="flex items-end">
+                        <button type="button" id="btnAutoFill" class="w-full py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100">自动填充</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 结果 -->
+            <section id="resultsSection" class="hidden">
+                <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">计算结果</h2>
+                <div class="grid grid-cols-3 gap-2 mb-2">
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-2 text-center">
+                        <div class="text-xl font-bold text-blue-700" id="resPerPallet">—</div>
+                        <div class="text-xs text-slate-500">箱/托</div></div>
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-2 text-center">
+                        <div class="text-xl font-bold text-blue-700" id="resPallets">—</div>
+                        <div class="text-xs text-slate-500">托数</div></div>
+                    <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-2 text-center">
+                        <div class="text-xl font-bold text-emerald-700" id="resTotal">—</div>
+                        <div class="text-xs text-slate-500">总箱数</div></div>
+                </div>
+                <div class="text-xs text-slate-500 space-y-1 bg-slate-50 rounded-lg p-3 border border-slate-100" id="resultDetail"></div>
+                <div class="mt-2 text-xs">
+                    <div class="flex justify-between text-slate-500 mb-1"><span>空间利用率</span><span id="spaceUtil">—</span></div>
+                    <div class="h-1.5 bg-slate-200 rounded-full overflow-hidden"><div id="spaceBar" class="h-full bg-blue-500 rounded-full transition-all" style="width:0%"></div></div>
+                </div>
+            </section>
+            <div id="warnBox" class="hidden text-xs text-red-700 bg-red-50 border border-red-100 rounded-lg px-3 py-2"></div>
+        </div>
+        <div class="p-4 border-t border-slate-200 shrink-0">
+            <button id="btnCalculate" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl">计算装载方案</button>
+        </div>
+    </aside>
+
+    <!-- 3D 预览 -->
+    <section class="flex-1 relative bg-gradient-to-br from-slate-100 via-slate-200 to-slate-300 hidden md:flex flex-col min-w-0">
+        <div class="absolute top-3 left-3 z-10 flex gap-2">
+            <span class="px-3 py-1.5 bg-white/90 text-xs rounded-full border shadow-sm font-medium">3D 装载预览</span>
+        </div>
+        <div class="absolute top-3 right-3 z-10 flex gap-2">
+            <button id="btnResetCam" class="px-3 py-1.5 bg-white/90 text-xs rounded-lg border shadow-sm hover:bg-white">重置视角</button>
+            <button id="btnToggleAxes" class="px-3 py-1.5 bg-white/90 text-xs rounded-lg border shadow-sm hover:bg-white">隐藏网格</button>
+        </div>
+        <div id="canvasWrap" class="flex-1 relative overflow-hidden">
+            <canvas id="canvas3d"></canvas>
+            <div id="canvasPlaceholder" class="absolute inset-0 flex items-center justify-center text-slate-400 text-sm pointer-events-none select-none">
+                <div class="text-center"><div class="text-4xl mb-2">📦</div>配置货物后点击「计算装载方案」</div>
+            </div>
+        </div>
+        <div class="h-9 bg-white/80 border-t border-slate-200 flex items-center px-4 text-xs text-slate-400 shrink-0 gap-4">
+            <span>🖱 拖拽旋转 · 滚轮缩放</span>
+            <span id="canvasInfo">—</span>
+        </div>
+    </section>
+</main>
+
+<!-- 移动端 3D -->
+<div class="md:hidden border-t border-slate-200 bg-slate-100" style="height:260px;position:relative">
+    <canvas id="canvas3dMobile"></canvas>
+    <div id="canvasPlaceholderMobile" class="absolute inset-0 flex items-center justify-center text-xs text-slate-400 pointer-events-none">📦 计算后显示 3D 预览</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+// ============================================================
+//  数据
+// ============================================================
+const containers = [
+    { id:'20gp', name:"20'GP", alias:'20英尺普柜', inner:{l:5898,w:2352,h:2393}, vol:33.2 },
+    { id:'40gp', name:"40'GP", alias:'40英尺普柜', inner:{l:12032,w:2352,h:2393}, vol:67.6 },
+    { id:'40hq', name:"40'HQ", alias:'40英尺高柜', inner:{l:12032,w:2352,h:2697}, vol:76.2 },
+    { id:'45hq', name:"45'HQ", alias:'45英尺高柜', inner:{l:13556,w:2352,h:2697}, vol:86.0 },
+    { id:'20ot', name:"20'OT", alias:'20英尺开顶柜', inner:{l:5898,w:2352,h:2320}, vol:32.2 },
+    { id:'40rf', name:"40'RF", alias:'40英尺冷藏柜', inner:{l:11588,w:2290,h:2357}, vol:62.5 },
+];
+const pallets = [
+    { id:'china', name:'国标', spec:'1200×1000', w:1200, d:1000, h:150 },
+    { id:'euro',  name:'欧标', spec:'1200×800',  w:1200, d:800,  h:150 },
+    { id:'us',    name:'美标', spec:'1219×1016', w:1219, d:1016, h:150 },
+    { id:'asia',  name:'亚洲', spec:'1100×1100', w:1100, d:1100, h:150 },
+];
+const COLORS = [0xd97706, 0x2563eb, 0x059669, 0xdc2626, 0x7c3aed, 0x0891b2];
+const S = 0.001; // mm -> m
+let cargoIdSeq = 1;
+let lastResult = null;
+let selectedContainer = containers[2];
+let selectedPallet = pallets[0];
+let usePallet = true;
+let showGridHelper = true;
+
+// ============================================================
+//  排版计算
+// ============================================================
+function fit2D(sw, sd, iw, id, gap) {
+    const gw = iw + gap, gd = id + gap;
+    if (gw <= 0 || gd <= 0) return { nx:0, ny:0, count:0 };
+    return { nx: Math.floor((sw + gap) / gw), ny: Math.floor((sd + gap) / gd), count:0 };
+}
+
+function orientations(l,w,h) {
+    const dims=[l,w,h], seen=new Set(), r=[];
+    [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]].forEach(([a,b,c])=>{
+        const k=[dims[a],dims[b],dims[c]].join(',');
+        if(!seen.has(k)){seen.add(k);r.push({fw:dims[a],fd:dims[b],fh:dims[c]});}
+    });
+    return r;
+}
+
+function calcStack(sw, sd, box, availH, gap) {
+    let best = null;
+    for (const o of orientations(box.l, box.w, box.h)) {
+        for (const rot of [false, true]) {
+            const lw = rot ? o.fd : o.fw;
+            const ld = rot ? o.fw : o.fd;
+            const lay = fit2D(sw, sd, lw, ld, gap);
+            lay.count = lay.nx * lay.ny;
+            if (!lay.count) continue;
+            const layers = gap > 0 ? Math.floor((availH + gap) / (o.fh + gap)) : Math.floor(availH / o.fh);
+            if (layers < 1) continue;
+            const total = lay.count * layers;
+            if (!best || total > best.total)
+                best = { total, perLayer:lay.count, layers, nx:lay.nx, ny:lay.ny,
+                    fw:lw, fd:ld, fh:o.fh, stackH: o.fh*layers + (layers-1)*gap, gap };
+        }
+    }
+    return best;
+}
+
+function calc(container, pallet, box, settings) {
+    const c = container.inner;
+    const gap = settings.gap;
+    const topClear = settings.topClearance;
+    const maxPH = settings.maxPalletH;
+
+    if (settings.usePallet) {
+        const availH = Math.min(c.h - pallet.h - topClear, maxPH - pallet.h);
+        if (availH <= 0) return null;
+        const pr = calcStack(pallet.w, pallet.d, box, availH, gap);
+        if (!pr) return null;
+        const fw = pallet.w, fd = pallet.d;
+        let bestFloor = null;
+        for (const rot of [false, true]) {
+            const lay = fit2D(c.l, c.w, rot ? fd : fw, rot ? fw : fd, settings.palletGap);
+            lay.count = lay.nx * lay.ny;
+            if (lay.count && (!bestFloor || lay.count > bestFloor.count)) {
+                bestFloor = { ...lay, fw: rot ? fd : fw, fd: rot ? fw : fd };
+            }
+        }
+        if (!bestFloor) return null;
+        const floorSlots = bestFloor.count;
+        const totalBoxes = pr.total * floorSlots;
+        const containerVol = c.l * c.w * c.h * 1e-9;
+        const boxVol = box.l * box.w * box.h * 1e-9;
+        const usedVol = boxVol * totalBoxes;
+        return { pr, floor: bestFloor, floorSlots, totalBoxes, usedVol, containerVol, palletH: pallet.h, stackH: pr.stackH };
+    } else {
+        const availH = c.h - topClear;
+        if (availH <= 0) return null;
+        const pr = calcStack(c.l, c.w, box, availH, gap);
+        if (!pr) return null;
+        const totalBoxes = pr.total;
+        const containerVol = c.l * c.w * c.h * 1e-9;
+        const boxVol = box.l * box.w * box.h * 1e-9;
+        const usedVol = boxVol * totalBoxes;
+        return { pr, floor: null, floorSlots: 1, totalBoxes, usedVol, containerVol, palletH: 0, stackH: pr.stackH };
+    }
+}
+
+// ============================================================
+//  3D 场景 - 清晰渲染核心
+// ============================================================
+const views = [];
+
+function createView(canvasId, isMobile) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return null;
+
+    const wrap = canvas.parentElement;
+
+    // 关键1: 启用抗锯齿
+    const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+    });
+
+    // 关键2: 设置像素比，解决模糊
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef1f5);
+
+    // 关键3: 优质光照
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambient);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(5, 10, 7);
+    dirLight.castShadow = false;
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0x8fcbff, 0.3);
+    fillLight.position.set(-3, 2, -5);
+    scene.add(fillLight);
+
+    const hemi = new THREE.HemisphereLight(0x87ceeb, 0x3a3a5a, 0.4);
+    scene.add(hemi);
+
+    const camera = new THREE.PerspectiveCamera(35, wrap.clientWidth / wrap.clientHeight, 0.01, 100);
+    camera.position.set(3, 2.5, 4);
+
+    const controls = new THREE.OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.1;
+    controls.minDistance = 0.5;
+    controls.maxDistance = 30;
+    controls.target.set(0, 0.5, 0);
+    controls.update();
+
+    // 网格
+    const gridHelper = new THREE.GridHelper(8, 16, 0x94a3b8, 0xcbd5e1);
+    gridHelper.position.y = -0.01;
+    scene.add(gridHelper);
+
+    // 容器组
+    const containerGroup = new THREE.Group();
+    scene.add(containerGroup);
+    const cargoGroup = new THREE.Group();
+    scene.add(cargoGroup);
+
+    // 不可见的点击平面
+    const planeGeo = new THREE.PlaneGeometry(20, 20);
+    const planeMat = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+    const plane = new THREE.Mesh(planeGeo, planeMat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = 0;
+    scene.add(plane);
+
+    let animId = null;
+
+    function animate() {
+        animId = requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+        const w = wrap.clientWidth, h = wrap.clientHeight;
+        if (w > 0 && h > 0) {
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+        }
+    });
+
+    return { renderer, scene, camera, controls, canvas, wrap, containerGroup, cargoGroup, gridHelper, plane, animId };
+}
+
+function initViews() {
+    const v1 = createView('canvas3d', false);
+    const v2 = createView('canvas3dMobile', true);
+    if (v1) views.push(v1);
+    if (v2) views.push(v2);
+}
+
+function clearGroup(g) {
+    while (g.children.length) {
+        const c = g.children[0];
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+        g.remove(c);
+    }
+}
+
+function buildContainerMesh(container) {
+    const c = container.inner;
+    const l = c.l * S, w = c.w * S, h = c.h * S;
+
+    const group = new THREE.Group();
+
+    // 半透明主体
+    const geo = new THREE.BoxGeometry(l, h, w);
+    const mat = new THREE.MeshPhysicalMaterial({
+        color: container.reefer ? 0x0284c7 : 0x1d4ed8,
+        transparent: true,
+        opacity: 0.08,
+        roughness: 0.1,
+        metalness: 0.0,
+        side: THREE.BackSide,
+        depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(l/2, h/2, w/2);
+    group.add(mesh);
+
+    // 边框（高亮轮廓）
+    const edges = new THREE.EdgesGeometry(geo);
+    const edgeMat = new THREE.LineBasicMaterial({
+        color: container.reefer ? 0x0ea5e9 : 0x3b82f6,
+        linewidth: 1,
+        transparent: true,
+        opacity: 0.6,
+    });
+    const line = new THREE.LineSegments(edges, edgeMat);
+    line.position.copy(mesh.position);
+    group.add(line);
+
+    // 内部地面半透明参考
+    const floorGeo = new THREE.PlaneGeometry(l, w);
+    const floorMat = new THREE.MeshBasicMaterial({
+        color: container.reefer ? 0x0ea5e9 : 0x3b82f6,
+        transparent: true,
+        opacity: 0.06,
+        side: THREE.DoubleSide,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(l/2, 0.001, w/2);
+    group.add(floor);
+
+    return group;
+}
+
+function buildCargoMesh(box, color) {
+    const l = box.l * S, w = box.w * S, h = box.h * S;
+    const geo = new THREE.BoxGeometry(l, h, w);
+
+    // 主材质 - 有质感
+    const mat = new THREE.MeshPhysicalMaterial({
+        color,
+        roughness: 0.35,
+        metalness: 0.05,
+        clearcoat: 0.05,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(l/2, h/2, w/2);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+
+    // 边框
+    const edgeGroup = new THREE.Group();
+    const edges = new THREE.EdgesGeometry(geo);
+    const edgeMat = new THREE.LineBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.12,
+    });
+    const line = new THREE.LineSegments(edges, edgeMat);
+    line.position.copy(mesh.position);
+    edgeGroup.add(line);
+
+    const group = new THREE.Group();
+    group.add(mesh);
+    group.add(edgeGroup);
+    return group;
+}
+
+function buildPalletMesh(pallet) {
+    const pw = pallet.w * S, pd = pallet.d * S, ph = pallet.h * S;
+    const group = new THREE.Group();
+    const mat = new THREE.MeshPhysicalMaterial({
+        color: 0x8B7355,
+        roughness: 0.8,
+        metalness: 0,
+    });
+
+    // 简化托盘：上下两层板条
+    const plank = (x, z, w, d, h) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        const m = new THREE.Mesh(g, mat);
+        m.position.set(x, h/2, z);
+        group.add(m);
+    };
+
+    const cnt = 5;
+    const gapX = pw / (cnt + 1);
+    for (let i = 0; i < cnt; i++) {
+        const x = (i + 1) * gapX;
+        plank(x, pd/2, gapX * 0.6, pd, ph * 0.3);
+    }
+    // 底边
+    plank(pw/2, gapX, pw, gapX * 0.6, ph * 0.3);
+    plank(pw/2, pd - gapX, pw, gapX * 0.6, ph * 0.3);
+
+    return group;
+}
+
+function renderResult(result, settings) {
+    const { pr, floor, totalBoxes, usedVol, containerVol, palletH, stackH } = result;
+    const box = lastBox;
+
+    // 更新结果面板
+    document.getElementById('resPerPallet').textContent = pr.total;
+    document.getElementById('resPallets').textContent = floor ? floor.count : '—';
+    document.getElementById('resTotal').textContent = totalBoxes;
+    const util = containerVol > 0 ? (usedVol / containerVol * 100) : 0;
+    document.getElementById('spaceUtil').textContent = util.toFixed(1) + '%';
+    document.getElementById('spaceBar').style.width = Math.min(util, 100) + '%';
+
+    const c = selectedContainer;
+    const p = selectedPallet;
+    const det = document.getElementById('resultDetail');
+    det.innerHTML = `
+        <div class="info-row"><span>柜型</span><span class="text-slate-700 font-medium">${c.name} ${c.alias}</span></div>
+        <div class="info-row"><span>${settings.usePallet ? '托盘' : '占地'}</span><span class="text-slate-700 font-medium">${settings.usePallet ? p.spec : pr.nx+'×'+pr.ny}</span></div>
+        <div class="info-row"><span>摆放</span><span class="text-slate-700 font-medium">${pr.nx}×${pr.ny} × ${pr.layers}层</span></div>
+        <div class="info-row"><span>堆高</span><span class="text-slate-700 font-medium">${(stackH/1000).toFixed(2)}m</span></div>
+    `;
+
+    document.getElementById('resultsSection').classList.remove('hidden');
+    document.getElementById('headerStatus').textContent = `✅ ${totalBoxes} 箱 · ${util.toFixed(1)}% 利用率`;
+
+    // ---- 渲染 3D ----
+    views.forEach(v => {
+        if (!v) return;
+        clearGroup(v.containerGroup);
+        clearGroup(v.cargoGroup);
+
+        // 容器
+        const cm = buildContainerMesh(selectedContainer);
+        v.containerGroup.add(cm);
+
+        // 货物
+        const cg = v.cargoGroup;
+        const ci = selectedContainer.inner;
+        const cl = ci.l * S, cw = ci.w * S;
+
+        if (!settings.usePallet) {
+            // 无托盘 - 直接在地上码放
+            const bx = box, col = selectedContainer;
+            const bw = bx.l * S, bd = bx.w * S, bh = bx.h * S;
+            const gap = settings.gap * S;
+            for (let iy = 0; iy < pr.ny; iy++) {
+                for (let ix = 0; ix < pr.nx; ix++) {
+                    for (let iz = 0; iz < pr.layers; iz++) {
+                        const cargo = buildCargoMesh(bx, COLORS[0]);
+                        cargo.position.set(
+                            ix * (bw + gap),
+                            iz * (bh + gap),
+                            iy * (bd + gap)
+                        );
+                        cg.add(cargo);
+                    }
+                }
+            }
+        } else {
+            // 带托盘
+            const pw = selectedPallet.w * S, pd = selectedPallet.d * S, ph = selectedPallet.h * S;
+            const pg = settings.palletGap * S;
+            const gap = settings.gap * S;
+            const bx = box;
+            const bw = bx.l * S, bd = bx.w * S, bh = bx.h * S;
+
+            for (let iy = 0; iy < floor.ny; iy++) {
+                for (let ix = 0; ix < floor.nx; ix++) {
+                    const px = ix * (pw + pg) + pw/2;
+                    const pz = iy * (pd + pg) + pd/2;
+
+                    // 托盘
+                    const pm = buildPalletMesh(selectedPallet);
+                    pm.position.set(px, 0, pz);
+                    cg.add(pm);
+
+                    // 箱子
+                    for (let lx = 0; lx < pr.nx; lx++) {
+                        for (let ly = 0; ly < pr.ny; ly++) {
+                            for (let lz = 0; lz < pr.layers; lz++) {
+                                const cargo = buildCargoMesh(bx, COLORS[0]);
+                                cargo.position.set(
+                                    px - pw/2 + lx * (bw + gap) + bw/2,
+                                    ph + lz * (bh + gap) + bh/2,
+                                    pz - pd/2 + ly * (bd + gap) + bd/2
+                                );
+                                cg.add(cargo);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 调整相机
+        const vol = ci.l * ci.w * ci.h * S * S * S;
+        const factor = Math.cbrt(vol) * 1.4;
+        v.camera.position.set(factor * 0.9, factor * 0.7, factor * 1.1);
+        v.controls.target.set(cl/2, 0.3, cw/2);
+        v.controls.update();
+
+        // 隐藏 placeholder
+        document.getElementById('canvasPlaceholder').style.display = 'none';
+        const pm = document.getElementById('canvasPlaceholderMobile');
+        if (pm) pm.style.display = 'none';
+    });
+}
+
+// ============================================================
+//  UI
+// ============================================================
+function renderContainers() {
+    const g = document.getElementById('containerGrid');
+    g.innerHTML = '';
+    containers.forEach(c => {
+        const sel = c.id === selectedContainer.id;
+        const btn = document.createElement('button');
+        btn.className = `container-btn text-left p-2 rounded-lg border text-xs transition ${sel ? 'active border-blue-500 bg-blue-50' : 'border-slate-200 hover:border-slate-300'}`;
+        btn.innerHTML = `
+            <div class="font-semibold text-sm ${sel ? 'text-blue-700' : 'text-slate-700'}">${c.name}</div>
+            <div class="text-slate-400 mt-0.5">${c.alias}</div>
+            <div class="text-slate-400 mt-0.5">${(c.inner.l/1000).toFixed(1)}×${(c.inner.w/1000).toFixed(1)}×${(c.inner.h/1000).toFixed(1)}m</div>
+        `;
+        btn.onclick = () => { selectedContainer = c; renderContainers(); };
+        g.appendChild(btn);
+    });
+}
+
+function renderPallets() {
+    const g = document.getElementById('palletGrid');
+    g.innerHTML = '';
+    pallets.forEach(p => {
+        const sel = p.id === selectedPallet.id;
+        const btn = document.createElement('button');
+        btn.className = `pallet-btn p-2 rounded-lg border text-xs transition ${sel ? 'active border-blue-500 bg-blue-50' : 'border-slate-200 hover:border-slate-300'}`;
+        btn.innerHTML = `
+            <div class="font-semibold ${sel ? 'text-blue-700' : 'text-slate-700'}">${p.name}</div>
+            <div class="text-slate-400">${p.spec}</div>
+        `;
+        btn.onclick = () => { selectedPallet = p; renderPallets(); };
+        g.appendChild(btn);
+    });
+}
+
+function renderCargoList() {
+    const list = document.getElementById('cargoList');
+    list.innerHTML = '';
+    const items = cargoItems;
+    if (!items.length) {
+        list.innerHTML = '<div class="text-xs text-slate-400 text-center py-4">点击下方按钮添加货型</div>';
+        return;
+    }
+    items.forEach((item, i) => {
+        const div = document.createElement('div');
+        div.className = 'cargo-row flex items-center gap-2 p-2 bg-slate-50 rounded-lg text-xs border border-slate-100';
+        div.dataset.id = item.id;
+        const colorHex = '#' + COLORS[i % COLORS.length].toString(16).padStart(6,'0');
+        div.innerHTML = `
+            <span class="cargo-swatch" style="background:${colorHex}"></span>
+            <input class="c-name w-14 px-1 py-1 border border-slate-200 rounded bg-white text-center" value="${item.name}" placeholder="名称">
+            <input class="c-l w-14 px-1 py-1 border border-slate-200 rounded bg-white text-center" value="${item.l}" placeholder="长" step="any">
+            <span class="text-slate-300">×</span>
+            <input class="c-w w-14 px-1 py-1 border border-slate-200 rounded bg-white text-center" value="${item.w}" placeholder="宽" step="any">
+            <span class="text-slate-300">×</span>
+            <input class="c-h w-14 px-1 py-1 border border-slate-200 rounded bg-white text-center" value="${item.h}" placeholder="高" step="any">
+            <input class="c-qty w-12 px-1 py-1 border border-slate-200 rounded bg-white text-center" value="${item.qty > 0 ? item.qty : ''}" placeholder="不限" step="1">
+            <button class="text-red-400 hover:text-red-600 px-1" data-del="${item.id}">✕</button>
+        `;
+        div.querySelector('[data-del]').onclick = () => {
+            cargoItems = cargoItems.filter(x => x.id !== item.id);
+            renderCargoList();
+        };
+        list.appendChild(div);
+    });
+}
+
+function readCargo() {
+    const mult = document.getElementById('unitSelect').value === 'cm' ? 10 : 1;
+    const items = [];
+    document.querySelectorAll('.cargo-row').forEach((row, i) => {
+        const l = parseFloat(row.querySelector('.c-l').value) * mult;
+        const w = parseFloat(row.querySelector('.c-w').value) * mult;
+        const h = parseFloat(row.querySelector('.c-h').value) * mult;
+        const qty = parseInt(row.querySelector('.c-qty').value, 10);
+        const name = row.querySelector('.c-name').value.trim() || `货型${i+1}`;
+        if (l > 0 && w > 0 && h > 0) {
+            items.push({ id: row.dataset.id, name, l, w, h, qty: qty > 0 ? qty : 0 });
+        }
+    });
+    return items;
+}
+
+function getSettings() {
+    return {
+        usePallet,
+        gap: parseFloat(document.getElementById('boxGap').value) || 4,
+        palletGap: parseFloat(document.getElementById('palletGap').value) || 50,
+        topClearance: parseFloat(document.getElementById('topClearance').value) || 150,
+        maxPalletH: parseFloat(document.getElementById('maxPalletHeight').value) || 1500,
+    };
+}
+
+// ============================================================
+//  入口
+// ============================================================
+let cargoItems = [{ id: 'c1', name: '纸箱', l: 400, w: 300, h: 250, qty: 0 }];
+let lastBox = null;
+
+document.getElementById('togglePallet').onclick = function() {
+    usePallet = !usePallet;
+    this.setAttribute('aria-pressed', usePallet);
+    document.getElementById('togglePalletKnob').className = `absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition ${usePallet ? 'translate-x-5' : 'translate-x-0'}`;
+    this.className = `relative w-10 h-5 rounded-full transition-colors ${usePallet ? 'toggle-on' : 'toggle-off'}`;
+};
+
+document.getElementById('btnAddCargo').onclick = () => {
+    cargoIdSeq++;
+    cargoItems.push({ id: 'c' + cargoIdSeq, name: '货型' + cargoItems.length+1, l: 400, w: 300, h: 250, qty: 0 });
+    renderCargoList();
+};
+
+document.getElementById('btnAutoFill').onclick = () => {
+    const items = readCargo();
+    if (!items.length) { showWarn('请先添加货物'); return; }
+    const s = getSettings();
+    const item = items[0];
+    lastBox = item;
+    const r = calc(selectedContainer, selectedPallet, item, s);
+    if (!r) { showWarn('货物尺寸超出容器限制，无法装载'); return; }
+    lastResult = r;
+    renderResult(r, s);
+};
+
+document.getElementById('btnCalculate').onclick = () => {
+    const items = readCargo();
+    if (!items.length) { showWarn('请先添加有效的货物尺寸'); return; }
+    const s = getSettings();
+    const item = items[0];
+    lastBox = item;
+    const r = calc(selectedContainer, selectedPallet, item, s);
+    if (!r) { showWarn('货物尺寸超出容器限制，无法装载'); return; }
+    lastResult = r;
+    renderResult(r, s);
+};
+
+document.getElementById('btnResetCam').onclick = () => {
+    if (!lastResult) return;
+    const ci = selectedContainer.inner;
+    const cl = ci.l * S, cw = ci.w * S;
+    const vol = ci.l * ci.w * ci.h * S * S * S;
+    const factor = Math.cbrt(vol) * 1.4;
+    views.forEach(v => {
+        v.camera.position.set(factor * 0.9, factor * 0.7, factor * 1.1);
+        v.controls.target.set(cl/2, 0.3, cw/2);
+        v.controls.update();
+    });
+};
+
+document.getElementById('btnToggleAxes').onclick = function() {
+    showGridHelper = !showGridHelper;
+    views.forEach(v => { v.gridHelper.visible = showGridHelper; });
+    this.textContent = showGridHelper ? '隐藏网格' : '显示网格';
+};
+
+function showWarn(msg) {
+    const w = document.getElementById('warnBox');
+    w.textContent = msg;
+    w.classList.remove('hidden');
+    setTimeout(() => w.classList.add('hidden'), 3000);
+}
+
+renderContainers();
+renderPallets();
+renderCargoList();
+initViews();
+</script>
+</body>
+</html>
